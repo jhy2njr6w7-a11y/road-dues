@@ -45,6 +45,15 @@ export function freeDayOn(em, date, freeDays = []) {
   return freeDays.find((f) => f.emirates.includes(em) && day >= f.from && day <= f.to) || null;
 }
 
+// A paid ticket that is still running, for a car parked near where it was paid (feedback 29: the app asked
+// "Did you pay?" right after paying). A stop somewhere else still gets asked.
+export const TICKET_NEAR_M = 300;
+export function coveredByTicket(parking, spot, now, distanceM) {
+  if (!parking || parking.status !== 'paid' || !parking.until || new Date(parking.until).getTime() <= now.getTime()) return false;
+  if (parking.lat == null || !spot) return true;
+  return distanceM(spot, { lat: parking.lat, lng: parking.lng }) <= TICKET_NEAR_M;
+}
+
 // Approximate parking prices in AED (Oct 2026 guides; the sign at the spot always wins). Shown with "+ SMS fee".
 // Dubai depends on the zone letter and peak hours, so only a range per hour.
 export const PRICES = {

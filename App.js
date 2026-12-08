@@ -35,7 +35,9 @@ export default function App() {
   const [disc, setDisc] = useState(null); // null = closed, otherwise { afterPay, onContinue }
   useEffect(() => { setDisclaimerOpener((opts) => setDisc(opts || {})); }, []);
 
-  const go = useCallback((k, pre = null) => { setPrefill(pre); setTab(k); }, []);
+  // Settings remembers the tab it was opened from: its back button and swipe-back return there
+  const tabRef = useRef('today'); const [backTo, setBackTo] = useState('today');
+  const go = useCallback((k, pre = null) => { if (k === 'settings' && tabRef.current !== 'settings') setBackTo(tabRef.current); setPrefill(pre); setTab(k); }, []);
 
   // Slide a finger along the tab bar to pick a tab (like iOS 26): the pill glides under the finger, swells a
   // little while held, and settles on the nearest tab when lifted. Tapping a tab slides it there too.
@@ -152,6 +154,11 @@ export default function App() {
   if (!ready || (!fontsLoaded && !fontError)) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
   const rtl = s.settings.lang === 'ar';
   const screenProps = { go, onLang: setLang };
+  tabRef.current = tab;
+  const renderTab = (k) => ({
+    today: <TodayScreen {...screenProps} />, fines: <FinesScreen {...screenProps} />, salik: <SalikScreen {...screenProps} />,
+    parking: <ParkingScreen key={JSON.stringify(prefill)} prefill={prefill} {...screenProps} />, vehicles: <VehiclesScreen {...screenProps} />,
+  }[k] || <TodayScreen {...screenProps} />);
 
   return (
     <SafeAreaProvider>
@@ -162,12 +169,7 @@ export default function App() {
         ) : (
           <View style={{ flex: 1 }}>
             <View style={{ flex: 1 }}>
-              {tab === 'today' && <TodayScreen {...screenProps} />}
-              {tab === 'fines' && <FinesScreen {...screenProps} />}
-              {tab === 'salik' && <SalikScreen {...screenProps} />}
-              {tab === 'parking' && <ParkingScreen key={JSON.stringify(prefill)} prefill={prefill} {...screenProps} />}
-              {tab === 'vehicles' && <VehiclesScreen {...screenProps} />}
-              {tab === 'settings' && <SettingsScreen {...screenProps} />}
+              {tab === 'settings' ? <SettingsScreen {...screenProps} backTo={backTo} renderBack={() => renderTab(backTo)} /> : renderTab(tab)}
             </View>
             {/* Floating tab bar over the content (Liquid Glass on iOS 26); the selected tab sits on a pill */}
             <SafeAreaView edges={['bottom']} pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 12 }}>

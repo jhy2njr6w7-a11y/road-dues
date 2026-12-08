@@ -714,32 +714,61 @@ export function VehiclesScreen({ go }) {
 }
 
 // ---------- Settings
-export function SettingsScreen({ go, onLang }) {
+// backTo / renderBack: the tab Settings was opened from (App.js), for the back button and the page under a swipe
+export function SettingsScreen({ go, onLang, backTo = 'today', renderBack }) {
   const [page, setPage] = useState(null); // a sub-page of Settings: 'gates', ...
   const back = () => setPage(null);
+  const main = (set) => <SettingsMain go={go} onLang={onLang} setPage={set} backTo={backTo} />;
   const Page = { gates: GatesPage, disc: DisclaimerPage, colour: ColourPage, access: AccessPage, history: HistoryPage }[page];
-  if (Page) return <SwipeBack key={page} onBack={back}><Page onBack={back} /></SwipeBack>;
-  return <SwipeBack key="main" onBack={() => go('today')}><SettingsMain go={go} onLang={onLang} setPage={setPage} /></SwipeBack>;
+  if (Page) return <SwipeBack key={page} onBack={back} under={() => main(() => {})}><Page onBack={back} /></SwipeBack>;
+  return <SwipeBack key="main" onBack={() => go(backTo)} under={renderBack}>{main(setPage)}</SwipeBack>;
 }
 
-// Swipe in from the screen edge to go back, like iPhone apps (from the right edge in Arabic). The page follows
-// the finger; let go past a third of the screen (or flick) to go back.
+// Swipe in from the screen edge to go back, like iPhone apps. The page follows the finger with the previous
+// page showing underneath; let go past a third of the screen (or flick) to go back. Arabic accepts both edges
+// (build 7 listened only to the right one there, and Saif swiped from the left).
 const NATIVE_ANIM = Platform.OS !== 'web';
-function SwipeBack({ onBack, children }) {
-  const rtl = getLang() === 'ar'; const { width } = useWindowDimensions();
+const EDGE = 40;
+function SwipeBack({ onBack, under, children }) {
+  const c = useTheme(); const rtl = getLang() === 'ar'; const { width } = useWindowDimensions();
   const x = useRef(new Animated.Value(0)).current;
-  const backRef = useRef(onBack); backRef.current = onBack;
+  const [dir, setDir] = useState(0); // 1: from the left edge, -1: from the right edge, 0: not swiping
+  const dirRef = useRef(0); const backRef = useRef(onBack); backRef.current = onBack;
+  const settle = () => Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE_ANIM }).start(() => { dirRef.current = 0; setDir(0); });
   const pan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (e, g) => (rtl ? g.x0 > width - 28 && g.dx < -8 : g.x0 < 28 && g.dx > 8) && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-    onPanResponderMove: (e, g) => x.setValue(rtl ? Math.min(0, g.dx) : Math.max(0, g.dx)),
-    onPanResponderRelease: (e, g) => {
-      const far = Math.abs(g.dx) > width / 3 || (rtl ? g.vx < -0.5 : g.vx > 0.5);
-      if (far) Animated.timing(x, { toValue: rtl ? -width : width, duration: 180, useNativeDriver: NATIVE_ANIM }).start(() => backRef.current());
-      else Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE_ANIM }).start();
+    onMoveShouldSetPanResponderCapture: (e, g) => {
+      if (Math.abs(g.dx) <= 8 || Math.abs(g.dx) < Math.abs(g.dy) * 1.5) return false;
+      // where the finger started (g.x0 is still 0 before this responder is granted: build 7 read it, so the "left
+      // edge" was the whole screen and the right edge, the one Arabic used, never matched)
+      const sx = g.moveX - g.dx;
+      const d = sx < EDGE && g.dx > 0 ? 1 : rtl && sx > width - EDGE && g.dx < 0 ? -1 : 0;
+      if (!d) return false;
+      dirRef.current = d; setDir(d); return true;
     },
-    onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE_ANIM }).start(),
+    onPanResponderTerminationRequest: () => false, // keep the gesture when the page's ScrollView wants it (iPhone)
+    onPanResponderMove: (e, g) => x.setValue(dirRef.current > 0 ? Math.max(0, g.dx) : Math.min(0, g.dx)),
+    onPanResponderRelease: (e, g) => {
+      const d = dirRef.current;
+      if (Math.abs(g.dx) > width / 3 || g.vx * d > 0.5) Animated.timing(x, { toValue: d * width, duration: 180, useNativeDriver: NATIVE_ANIM }).start(() => backRef.current());
+      else settle();
+    },
+    onPanResponderTerminate: settle,
   }), [rtl, width]);
-  return <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }} {...pan.panHandlers}>{children}</Animated.View>;
+  const range = dir > 0 ? [0, width] : [-width, 0];
+  const underX = x.interpolate({ inputRange: range, outputRange: dir > 0 ? [-width * 0.3, 0] : [0, width * 0.3], extrapolate: 'clamp' });
+  const dim = x.interpolate({ inputRange: range, outputRange: dir > 0 ? [0.3, 0] : [0, 0.3], extrapolate: 'clamp' });
+  return (
+    <View style={{ flex: 1 }}>
+      {dir && under ? (
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, transform: [{ translateX: underX }] }}>
+          {under()}
+          <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#000', opacity: dim }} />
+        </Animated.View>) : null}
+      <Animated.View style={{ flex: 1, backgroundColor: c.bg, transform: [{ translateX: x }], shadowColor: '#000', shadowOpacity: dir ? 0.25 : 0, shadowRadius: 12, shadowOffset: { width: -dir * 4, height: 0 } }} {...pan.panHandlers}>
+        {children}
+      </Animated.View>
+    </View>
+  );
 }
 
 // Settings ▸ Salik gate positions: every gate, open it in Maps, "I'm here" to correct it, reset a mistaken one.
@@ -870,7 +899,7 @@ function AppFooter() {
   );
 }
 
-function SettingsMain({ go, onLang, setPage }) {
+function SettingsMain({ go, onLang, setPage, backTo = 'today' }) {
   const s = useStore(); const c = useTheme();
   const [naming, setNaming] = useState(null); // { id, name } to rename, or { pos } for a new free spot
   const [taps, setTaps] = useState(0); // 5 taps on "Reminders" shows the trip log (for testing on the road)
@@ -878,7 +907,7 @@ function SettingsMain({ go, onLang, setPage }) {
   const toggleRow = (k, label) => <ListRow title={label} right={<Toggle label={label} value={s.settings[k]} onValueChange={setSetting(k)} />} />;
   return (
     <Screen>
-      <Title k="settings" onBack={() => go('today')} />
+      <Title k="settings" onBack={() => go(backTo)} />
       <Sec>{t('language')}</Sec>
       <Wrap>{LANGS.map(([k, n]) => <Chip key={k} lang={k} title={n} on={(s.settings.lang || 'en') === k} onPress={() => onLang(k)} />)}</Wrap>
       <Sec>{t('appearanceH')}</Sec>
