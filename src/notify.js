@@ -68,13 +68,15 @@ export async function scheduleParkCheck({ em, smsText, num, minutes = 4, lat, ln
 }
 export const cancelParkCheck = () => Notifications.cancelScheduledNotificationAsync(PARK_CHECK_ID).catch(() => {});
 
+// Ticket ending: 15 min before (Saif: 10 was too late to walk back) and when it has ended.
 export async function scheduleExpiry(until) {
-  await Notifications.cancelScheduledNotificationAsync('park-expiry').catch(() => {});
-  const when = new Date(until).getTime() - 10 * 60e3;
-  if (when <= Date.now()) return;
-  await Notifications.scheduleNotificationAsync({ identifier: 'park-expiry', content: content(t('expT'), t('expB'), CAT.expiry, { kind: 'expiry' }), trigger: at(when) });
+  await cancelExpiry();
+  const end = new Date(until).getTime();
+  const soon = end - 15 * 60e3;
+  if (soon > Date.now()) await Notifications.scheduleNotificationAsync({ identifier: 'park-expiry', content: content(t('expT'), t('expB'), CAT.expiry, { kind: 'expiry' }), trigger: at(soon) });
+  if (end > Date.now()) await Notifications.scheduleNotificationAsync({ identifier: 'park-ended', content: content(t('endedT'), t('endedB'), CAT.expiry, { kind: 'expiry' }), trigger: at(end) });
 }
-export const cancelExpiry = () => Notifications.cancelScheduledNotificationAsync('park-expiry').catch(() => {});
+export const cancelExpiry = () => Promise.all(['park-expiry', 'park-ended'].map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})));
 
 // ---------- Salik
 export async function notifySalik({ gate, charge, balance, low }) {

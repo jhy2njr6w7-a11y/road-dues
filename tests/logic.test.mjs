@@ -186,6 +186,12 @@ ok('Free days from campaigns.json', () => {
   assert.equal(D.freeDayOn('SHJ', uae('2026-12-03T23:30:00'), fd)?.name.en, 'National Day');
   assert.equal(D.freeDayOn('SHJ', uae('2026-12-04T00:30:00'), fd), null);
   assert.equal(D.freeDayOn('AUH', uae('2026-12-02T10:00:00'), fd), null); });
+ok('Paid ticket: no "Did you pay?" near the paid spot while it runs (feedback 29)', () => {
+  const now = new Date(Date.UTC(2026, 11, 8, 10, 0)); const p = { status: 'paid', until: new Date(now.getTime() + 30 * 60e3).toISOString(), lat: 25.0742, lng: 56.3553 };
+  assert.equal(D.coveredByTicket(p, { lat: 25.0745, lng: 56.3556 }, now, D.distanceM), true);       // walked off, same spot
+  assert.equal(D.coveredByTicket(p, { lat: 25.0900, lng: 56.3553 }, now, D.distanceM), false);      // ~1.7 km away: a new stop
+  assert.equal(D.coveredByTicket(p, { lat: 25.0742, lng: 56.3553 }, new Date(now.getTime() + 31 * 60e3), D.distanceM), false); // ended
+  assert.equal(D.coveredByTicket({ ...p, status: 'awaiting' }, { lat: 25.0742, lng: 56.3553 }, now, D.distanceM), false); });
 ok('Update notice: version compare', () => { assert.equal(D.isNewerVersion('1.0.1', '1.0.0'), true); assert.equal(D.isNewerVersion('1.0.0', '1.0.0'), false); assert.equal(D.isNewerVersion('1.10.0', '1.9.9'), true); assert.equal(D.isNewerVersion('1.0', '1.0.1'), false); assert.equal(D.isNewerVersion('x', '1.0.0'), false); assert.equal(D.isNewerVersion('1.1.0', null), false); });
 ok('campaigns.json latestVersion is a version', () => assert.match(shipped.latestVersion, /^\d+\.\d+\.\d+$/));
 

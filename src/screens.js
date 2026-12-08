@@ -15,7 +15,7 @@ import { requestNotifPermission, setupCategories, notifStatus } from './notify';
 import { openBatterySettings } from './battery';
 import { DateField } from './datefield';
 import { Plate, PlateInput } from './plates';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openDisclaimer } from './disclaimer';
 import { refreshCampaigns, syncCampaignReminders } from './campaigns';
 
@@ -266,7 +266,7 @@ const countdown = (ms) => {
 };
 
 // The parking ticket: emirate, when, how long, which car, a live countdown, and what to do next
-function ParkingStatus({ go }) {
+function ParkingStatus({ go, onPay }) { // onPay: on the Parking tab "Pay now" sends right away (it used to navigate to the same tab)
   const s = useStore(); const c = useTheme(); const p = s.parking;
   const paid = p?.status === 'paid'; const left = paid && p.until ? new Date(p.until).getTime() - Date.now() : 0;
   useNow(paid && left > 0);
@@ -308,7 +308,7 @@ function ParkingStatus({ go }) {
         ) : null}
         {paid ? <Notice icon="chatbubble-ellipses-outline">{t('checkSms')}</Notice> : null}
         <Wrap>
-          {p.status === 'awaiting' ? <><Btn small title={t('payNow')} onPress={() => go('parking')} /><Btn ghost small title={t('freeHere')} onPress={A.markFreeHere} /></> : null}
+          {p.status === 'awaiting' ? <><Btn small title={t('payNow')} onPress={onPay || (() => go('parking', { em: p.em, lat: p.lat, lng: p.lng }))} /><Btn ghost small title={t('freeHere')} onPress={A.markFreeHere} /></> : null}
           {paid ? <Btn ghost small icon="add" title={t('extend')} onPress={() => go('parking')} /> : null}
           <Btn plain small title={t('removeTicket')} onPress={A.removeParkingTicket} />
         </Wrap>
@@ -406,10 +406,11 @@ export function ParkingScreen({ go, prefill }) {
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen>
       <Title k="parking" onSettings={() => go('settings')} />
       <LocationNotice extra="locParkNote" />
-      {s.parking ? <ParkingStatus go={go} /> : null}
+      {s.parking ? <ParkingStatus go={go} onPay={send} /> : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}>
         <Icon name={detected ? 'navigate' : 'location-outline'} size={16} color={c.muted} />
@@ -438,12 +439,29 @@ export function ParkingScreen({ go, prefill }) {
           <PriceLine em={em} hours={e.hours ? hours : 1} type={type} />
           <Txt muted size={13}>{t('toNum', { num: e.sms, hours: hrsOf(em) })}</Txt>
           {text ? <Bubble text={text} /> : e.input === 'zone' ? <Txt muted>{t('enterZone')}</Txt> : null}
-          <Btn icon="send" title={busy ? t('sending') : t('sendSms')} disabled={!text || busy} onPress={send} />
         </Card>
       ) : null}
+      {e.sms ? <View style={{ height: 76 }} /> : null}{/* room for the floating Send button */}
       <DisclaimerSheet afterPay visible={sheet} onClose={() => { setSheet(false); go('today'); }}
         onRemoveTicket={async () => { await A.removeParkingTicket(); setSheet(false); go('today'); }} />
     </Screen>
+    {e.sms ? <StickySend title={busy ? t('sending') : t('sendSms')} price={parkingPrice(em, { hours: e.hours ? hours : 1, type })}
+      reason={!vehicle ? t('addVehFirst') : !text && e.input === 'zone' ? t('enterZone') : null} disabled={!text || busy} onPress={send} /> : null}
+    </View>
+  );
+}
+
+// Parking ▸ Send SMS, always in reach: floats just above the tab bar so paying is one tap without scrolling (feedback 32).
+function StickySend({ title, price, reason, disabled, onPress }) {
+  const c = useTheme(); const insets = useSafeAreaInsets();
+  const amount = price ? (price.aed != null ? aed(price.aed) : `${aed(price.from)}–${aed(price.to)}`) : null;
+  return (
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 84, gap: 6, backgroundColor: c.bg + 'f2' }}>
+      {reason ? <Txt muted size={13} style={{ textAlign: 'center' }}>{reason}</Txt> : null}
+      <View style={{ borderRadius: 16, shadowColor: '#000', shadowOpacity: c.dark ? 0.5 : 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>
+        <Btn icon="send" title={amount ? `${title} · ${amount}` : title} disabled={disabled} onPress={onPress} />
+      </View>
+    </View>
   );
 }
 
@@ -696,32 +714,61 @@ export function VehiclesScreen({ go }) {
 }
 
 // ---------- Settings
-export function SettingsScreen({ go, onLang }) {
+// backTo / renderBack: the tab Settings was opened from (App.js), for the back button and the page under a swipe
+export function SettingsScreen({ go, onLang, backTo = 'today', renderBack }) {
   const [page, setPage] = useState(null); // a sub-page of Settings: 'gates', ...
   const back = () => setPage(null);
+  const main = (set) => <SettingsMain go={go} onLang={onLang} setPage={set} backTo={backTo} />;
   const Page = { gates: GatesPage, disc: DisclaimerPage, colour: ColourPage, access: AccessPage, history: HistoryPage }[page];
-  if (Page) return <SwipeBack key={page} onBack={back}><Page onBack={back} /></SwipeBack>;
-  return <SwipeBack key="main" onBack={() => go('today')}><SettingsMain go={go} onLang={onLang} setPage={setPage} /></SwipeBack>;
+  if (Page) return <SwipeBack key={page} onBack={back} under={() => main(() => {})}><Page onBack={back} /></SwipeBack>;
+  return <SwipeBack key="main" onBack={() => go(backTo)} under={renderBack}>{main(setPage)}</SwipeBack>;
 }
 
-// Swipe in from the screen edge to go back, like iPhone apps (from the right edge in Arabic). The page follows
-// the finger; let go past a third of the screen (or flick) to go back.
+// Swipe in from the screen edge to go back, like iPhone apps. The page follows the finger with the previous
+// page showing underneath; let go past a third of the screen (or flick) to go back. Arabic accepts both edges
+// (build 7 listened only to the right one there, and Saif swiped from the left).
 const NATIVE_ANIM = Platform.OS !== 'web';
-function SwipeBack({ onBack, children }) {
-  const rtl = getLang() === 'ar'; const { width } = useWindowDimensions();
+const EDGE = 40;
+function SwipeBack({ onBack, under, children }) {
+  const c = useTheme(); const rtl = getLang() === 'ar'; const { width } = useWindowDimensions();
   const x = useRef(new Animated.Value(0)).current;
-  const backRef = useRef(onBack); backRef.current = onBack;
+  const [dir, setDir] = useState(0); // 1: from the left edge, -1: from the right edge, 0: not swiping
+  const dirRef = useRef(0); const backRef = useRef(onBack); backRef.current = onBack;
+  const settle = () => Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE_ANIM }).start(() => { dirRef.current = 0; setDir(0); });
   const pan = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponderCapture: (e, g) => (rtl ? g.x0 > width - 28 && g.dx < -8 : g.x0 < 28 && g.dx > 8) && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
-    onPanResponderMove: (e, g) => x.setValue(rtl ? Math.min(0, g.dx) : Math.max(0, g.dx)),
-    onPanResponderRelease: (e, g) => {
-      const far = Math.abs(g.dx) > width / 3 || (rtl ? g.vx < -0.5 : g.vx > 0.5);
-      if (far) Animated.timing(x, { toValue: rtl ? -width : width, duration: 180, useNativeDriver: NATIVE_ANIM }).start(() => backRef.current());
-      else Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE_ANIM }).start();
+    onMoveShouldSetPanResponderCapture: (e, g) => {
+      if (Math.abs(g.dx) <= 8 || Math.abs(g.dx) < Math.abs(g.dy) * 1.5) return false;
+      // where the finger started (g.x0 is still 0 before this responder is granted: build 7 read it, so the "left
+      // edge" was the whole screen and the right edge, the one Arabic used, never matched)
+      const sx = g.moveX - g.dx;
+      const d = sx < EDGE && g.dx > 0 ? 1 : rtl && sx > width - EDGE && g.dx < 0 ? -1 : 0;
+      if (!d) return false;
+      dirRef.current = d; setDir(d); return true;
     },
-    onPanResponderTerminate: () => Animated.spring(x, { toValue: 0, useNativeDriver: NATIVE_ANIM }).start(),
+    onPanResponderTerminationRequest: () => false, // keep the gesture when the page's ScrollView wants it (iPhone)
+    onPanResponderMove: (e, g) => x.setValue(dirRef.current > 0 ? Math.max(0, g.dx) : Math.min(0, g.dx)),
+    onPanResponderRelease: (e, g) => {
+      const d = dirRef.current;
+      if (Math.abs(g.dx) > width / 3 || g.vx * d > 0.5) Animated.timing(x, { toValue: d * width, duration: 180, useNativeDriver: NATIVE_ANIM }).start(() => backRef.current());
+      else settle();
+    },
+    onPanResponderTerminate: settle,
   }), [rtl, width]);
-  return <Animated.View style={{ flex: 1, transform: [{ translateX: x }] }} {...pan.panHandlers}>{children}</Animated.View>;
+  const range = dir > 0 ? [0, width] : [-width, 0];
+  const underX = x.interpolate({ inputRange: range, outputRange: dir > 0 ? [-width * 0.3, 0] : [0, width * 0.3], extrapolate: 'clamp' });
+  const dim = x.interpolate({ inputRange: range, outputRange: dir > 0 ? [0.3, 0] : [0, 0.3], extrapolate: 'clamp' });
+  return (
+    <View style={{ flex: 1 }}>
+      {dir && under ? (
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, transform: [{ translateX: underX }] }}>
+          {under()}
+          <Animated.View style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: '#000', opacity: dim }} />
+        </Animated.View>) : null}
+      <Animated.View style={{ flex: 1, backgroundColor: c.bg, transform: [{ translateX: x }], shadowColor: '#000', shadowOpacity: dir ? 0.25 : 0, shadowRadius: 12, shadowOffset: { width: -dir * 4, height: 0 } }} {...pan.panHandlers}>
+        {children}
+      </Animated.View>
+    </View>
+  );
 }
 
 // Settings ▸ Salik gate positions: every gate, open it in Maps, "I'm here" to correct it, reset a mistaken one.
@@ -852,7 +899,7 @@ function AppFooter() {
   );
 }
 
-function SettingsMain({ go, onLang, setPage }) {
+function SettingsMain({ go, onLang, setPage, backTo = 'today' }) {
   const s = useStore(); const c = useTheme();
   const [naming, setNaming] = useState(null); // { id, name } to rename, or { pos } for a new free spot
   const [taps, setTaps] = useState(0); // 5 taps on "Reminders" shows the trip log (for testing on the road)
@@ -860,7 +907,7 @@ function SettingsMain({ go, onLang, setPage }) {
   const toggleRow = (k, label) => <ListRow title={label} right={<Toggle label={label} value={s.settings[k]} onValueChange={setSetting(k)} />} />;
   return (
     <Screen>
-      <Title k="settings" onBack={() => go('today')} />
+      <Title k="settings" onBack={() => go(backTo)} />
       <Sec>{t('language')}</Sec>
       <Wrap>{LANGS.map(([k, n]) => <Chip key={k} lang={k} title={n} on={(s.settings.lang || 'en') === k} onPress={() => onLang(k)} />)}</Wrap>
       <Sec>{t('appearanceH')}</Sec>
