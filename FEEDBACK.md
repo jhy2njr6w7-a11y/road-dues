@@ -67,6 +67,8 @@ When an item is built, move it to "Done" with the PR link.
 
 ## Done
 
+- **Build 8 (PR #34, branch `claude/build-8`):** items 28, 29, 30, 31, 32 built. Swipe root cause: start point read from g.x0 (0 before grant).
+
 - **Build 7 (PR #33, branch `claude/build-7`):** items 23, 24, 25, 26, 27 built.
 
 - **PR #32 (merged 3 Nov 2026):** Garhoud and Jebel Ali gate positions (web listings, unverified on site) + "Share my gate positions" button. Still approximate: Maktoum, Airport, Safa N/S, Business Bay.
