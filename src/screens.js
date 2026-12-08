@@ -15,7 +15,7 @@ import { requestNotifPermission, setupCategories, notifStatus } from './notify';
 import { openBatterySettings } from './battery';
 import { DateField } from './datefield';
 import { Plate, PlateInput } from './plates';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { openDisclaimer } from './disclaimer';
 import { refreshCampaigns, syncCampaignReminders } from './campaigns';
 
@@ -266,7 +266,7 @@ const countdown = (ms) => {
 };
 
 // The parking ticket: emirate, when, how long, which car, a live countdown, and what to do next
-function ParkingStatus({ go }) {
+function ParkingStatus({ go, onPay }) { // onPay: on the Parking tab "Pay now" sends right away (it used to navigate to the same tab)
   const s = useStore(); const c = useTheme(); const p = s.parking;
   const paid = p?.status === 'paid'; const left = paid && p.until ? new Date(p.until).getTime() - Date.now() : 0;
   useNow(paid && left > 0);
@@ -308,7 +308,7 @@ function ParkingStatus({ go }) {
         ) : null}
         {paid ? <Notice icon="chatbubble-ellipses-outline">{t('checkSms')}</Notice> : null}
         <Wrap>
-          {p.status === 'awaiting' ? <><Btn small title={t('payNow')} onPress={() => go('parking')} /><Btn ghost small title={t('freeHere')} onPress={A.markFreeHere} /></> : null}
+          {p.status === 'awaiting' ? <><Btn small title={t('payNow')} onPress={onPay || (() => go('parking', { em: p.em, lat: p.lat, lng: p.lng }))} /><Btn ghost small title={t('freeHere')} onPress={A.markFreeHere} /></> : null}
           {paid ? <Btn ghost small icon="add" title={t('extend')} onPress={() => go('parking')} /> : null}
           <Btn plain small title={t('removeTicket')} onPress={A.removeParkingTicket} />
         </Wrap>
@@ -406,10 +406,11 @@ export function ParkingScreen({ go, prefill }) {
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <Screen>
       <Title k="parking" onSettings={() => go('settings')} />
       <LocationNotice extra="locParkNote" />
-      {s.parking ? <ParkingStatus go={go} /> : null}
+      {s.parking ? <ParkingStatus go={go} onPay={send} /> : null}
 
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 }}>
         <Icon name={detected ? 'navigate' : 'location-outline'} size={16} color={c.muted} />
@@ -438,12 +439,29 @@ export function ParkingScreen({ go, prefill }) {
           <PriceLine em={em} hours={e.hours ? hours : 1} type={type} />
           <Txt muted size={13}>{t('toNum', { num: e.sms, hours: hrsOf(em) })}</Txt>
           {text ? <Bubble text={text} /> : e.input === 'zone' ? <Txt muted>{t('enterZone')}</Txt> : null}
-          <Btn icon="send" title={busy ? t('sending') : t('sendSms')} disabled={!text || busy} onPress={send} />
         </Card>
       ) : null}
+      {e.sms ? <View style={{ height: 76 }} /> : null}{/* room for the floating Send button */}
       <DisclaimerSheet afterPay visible={sheet} onClose={() => { setSheet(false); go('today'); }}
         onRemoveTicket={async () => { await A.removeParkingTicket(); setSheet(false); go('today'); }} />
     </Screen>
+    {e.sms ? <StickySend title={busy ? t('sending') : t('sendSms')} price={parkingPrice(em, { hours: e.hours ? hours : 1, type })}
+      reason={!vehicle ? t('addVehFirst') : !text && e.input === 'zone' ? t('enterZone') : null} disabled={!text || busy} onPress={send} /> : null}
+    </View>
+  );
+}
+
+// Parking ▸ Send SMS, always in reach: floats just above the tab bar so paying is one tap without scrolling (feedback 32).
+function StickySend({ title, price, reason, disabled, onPress }) {
+  const c = useTheme(); const insets = useSafeAreaInsets();
+  const amount = price ? (price.aed != null ? aed(price.aed) : `${aed(price.from)}–${aed(price.to)}`) : null;
+  return (
+    <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 8, paddingBottom: insets.bottom + 84, gap: 6, backgroundColor: c.bg + 'f2' }}>
+      {reason ? <Txt muted size={13} style={{ textAlign: 'center' }}>{reason}</Txt> : null}
+      <View style={{ borderRadius: 16, shadowColor: '#000', shadowOpacity: c.dark ? 0.5 : 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 8 }}>
+        <Btn icon="send" title={amount ? `${title} · ${amount}` : title} disabled={disabled} onPress={onPress} />
+      </View>
+    </View>
   );
 }
 
